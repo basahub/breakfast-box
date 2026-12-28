@@ -82,7 +82,17 @@ button, input, select { font: inherit; color: inherit; }
 .plan { list-style: none; margin: 0; padding: 0; }
 .plan li, .choose label { display: grid; grid-template-columns: 7.2em 1fr auto; gap: 2px 12px; align-items: center; min-height: 52px; padding: 8px 0; border-bottom: 1.5px solid var(--line); }
 .plan li:last-child, .choose label:last-child { border: 0; }
-.day { color: var(--muted); }
+.day { color: var(--muted); line-height: 1.2; }
+.day small { display: block; font-size: .9375rem; }
+.dates { font-weight: 700; color: var(--muted); }
+.tabs + .dates { margin-top: 16px; }
+.notice { max-width: 640px; margin-bottom: 16px; padding: 12px 18px; border-radius: 16px; background: var(--turmeric); font-weight: 700; animation: drop .5s var(--spring); }
+.weeks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; margin-bottom: 20px; }
+.week-card .plan { margin-top: 6px; }
+.week-card .plan li { padding: 5px 10px; margin: 0 -10px; min-height: 50px; }
+.week-card .today { background: #ffc53340; border-radius: 12px; border-color: transparent; }
+.week-card .today .day { color: var(--ink); }
+.links { display: flex; gap: 8px; margin: 4px 0 -8px -8px; }
 .meal { font-weight: 700; overflow-wrap: anywhere; }
 .tag { padding: 1px 12px; border-radius: 99px; background: var(--turmeric); font-size: .9375rem; font-weight: 700; }
 .new .meal, .new .tag { animation: drop .5s var(--spring); }

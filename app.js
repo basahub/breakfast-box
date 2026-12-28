@@ -54,6 +54,43 @@ function save() {
 let lists = load();
 save();
 
+/* ---------- Confirmed plans: { 'YYYY-MM-DD' of the Monday: [7 names] } ---------- */
+
+const PLAN_KEY = 'breakfast-box-plans-v1';
+const pad = n => String(n).padStart(2, '0');
+const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+function mondayOf(weeksAhead) {
+  const d = new Date();
+  d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() - (d.getDay() + 6) % 7 + weeksAhead * 7);
+  return d;
+}
+const dayOf = (monday, i) => { const d = new Date(monday); d.setDate(d.getDate() + i); return d; };
+const dateText = d => d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+const weekText = monday => new Intl.DateTimeFormat([], { day: 'numeric', month: 'short', year: 'numeric' }).formatRange(monday, dayOf(monday, 6));
+
+// Only this week and next week are kept, so past plans never build up as a history.
+function loadPlans() {
+  const out = {};
+  try {
+    const raw = JSON.parse(localStorage.getItem(PLAN_KEY)) || {};
+    for (const key of [dayKey(mondayOf(0)), dayKey(mondayOf(1))]) {
+      const p = raw[key];
+      if (Array.isArray(p) && p.length === 7 && p.every(n => typeof n === 'string' && n)) out[key] = p;
+    }
+  } catch { /* unreadable: no saved plans */ }
+  return out;
+}
+
+function savePlan(key, plan) {
+  const plans = loadPlans();
+  if (plan) plans[key] = plan; else delete plans[key];
+  try { localStorage.setItem(PLAN_KEY, JSON.stringify(plans)); return true; } catch { return false; }
+}
+
+const dayCell = (monday, i) => el('span', { className: 'day' }, DAYS[i], ' ', el('small', {}, dateText(dayOf(monday, i))));
+
 /* ---------- Helpers ---------- */
 
 function el(tag, props = {}, ...kids) {
@@ -156,42 +193,55 @@ function pickView(kind) {
 
 /* ---------- Weekly planner ---------- */
 
+let homeMessage = '', editWeek = null;
+
+// Opens a saved plan when "Change" was used on the home page; otherwise makes a new one.
 function weekView() {
   const names = lists.breakfast.map(i => i.name);
-  if (names.length < 7) {
+  const saved = editWeek !== null && loadPlans()[dayKey(mondayOf(editWeek))];
+  // On a Sunday this week is nearly over, so start with next week.
+  let week = saved ? editWeek : new Date().getDay() === 0 ? 1 : 0;
+  editWeek = null;
+  if (!saved && names.length < 7) {
     const n = names.length;
     return tooFew('Weekly Planner', `A weekly plan needs at least 7 different breakfasts. Your Breakfast List has ${n}, so add ${7 - n} more.`);
   }
-  let plan = shuffle(names).slice(0, 7);
+  let plan = saved || shuffle(names).slice(0, 7);
   const refused = new Set();
 
-  const table = changed => el('ol', { className: 'plan' }, ...DAYS.map((day, i) =>
+  const table = changed => el('ol', { className: 'plan' }, ...DAYS.map((_, i) =>
     el('li', { className: changed.includes(i) ? 'new' : '' },
-      el('span', { className: 'day' }, day), el('span', { className: 'meal' }, plan[i]),
+      dayCell(mondayOf(week), i), el('span', { className: 'meal' }, plan[i]),
       changed.includes(i) ? el('span', { className: 'tag' }, 'New') : null)));
+
+  const weekPicker = () => el('div', { className: 'tabs', role: 'group', 'aria-label': 'Choose a week' },
+    ...['This week', 'Next week'].map((text, i) => el('button', {
+      type: 'button', className: 'tab', 'aria-pressed': String(i === week),
+      onclick: () => { week = i; review(); focusOn(main.querySelectorAll('.tab')[i]); }
+    }, text)));
 
   function review(changed = []) {
     const ask = el('p', { className: 'ask', tabIndex: -1 }, changed.length ? 'Here’s the updated plan. Happy with it now?' : 'Happy with this plan?');
-    show(title('Weekly Planner'), el('section', { className: 'panel' }, table(changed), ask,
+    show(title('Weekly Planner'), el('section', { className: 'panel' }, saved ? null : weekPicker(),
+      el('p', { className: 'dates' }, weekText(mondayOf(week))), table(changed), ask,
       el('div', { className: 'row' }, btn('No', 'plain', choose), btn('Yes', 'main', accept))));
     if (changed.length) focusOn(ask);
   }
 
   function accept() {
-    const message = el('p', { className: 'ask done', tabIndex: -1 }, 'Plan confirmed! Your breakfasts are set, Monday to Sunday.');
-    show(title('Weekly Planner'), el('section', { className: 'panel' }, message, table([]),
-      el('div', { className: 'row' }, el('a', { className: 'btn main', href: '#/' }, 'Back to home'))));
-    focusOn(message);
-    scrollTo(0, 0);
+    homeMessage = savePlan(dayKey(mondayOf(week)), plan)
+      ? `Plan confirmed! Your breakfasts for ${week ? 'next' : 'this'} week are set.`
+      : 'Could not save the plan. Your browser’s storage is full or blocked.';
+    location.hash = '#/';
   }
 
   function choose() {
     const error = el('p', { className: 'error', role: 'alert' });
     const legend = el('legend', { tabIndex: -1 }, 'Which days would you like to change?');
-    const boxes = DAYS.map((day, i) => el('input', { type: 'checkbox', value: String(i) }));
+    const boxes = DAYS.map((_, i) => el('input', { type: 'checkbox', value: String(i) }));
     const form = el('form', { onsubmit: e => { e.preventDefault(); replace(boxes.flatMap((b, i) => b.checked ? [i] : []), error); } },
-      el('fieldset', {}, legend, el('div', { className: 'plan choose' }, ...DAYS.map((day, i) =>
-        el('label', {}, boxes[i], el('span', { className: 'day' }, day), el('span', { className: 'meal' }, plan[i]))))),
+      el('fieldset', {}, legend, el('div', { className: 'plan choose' }, ...DAYS.map((_, i) =>
+        el('label', {}, boxes[i], dayCell(mondayOf(week), i), el('span', { className: 'meal' }, plan[i]))))),
       error,
       el('div', { className: 'row' }, btn('Go back', 'plain', () => review()), el('button', { className: 'btn main' }, 'Replace selected days')));
     show(title('Weekly Planner'), el('section', { className: 'panel' }, form));
@@ -216,7 +266,7 @@ function weekView() {
     scrollTo(0, 0);
   }
 
-  review();
+  if (saved) choose(); else review();
 }
 
 /* ---------- Manage lists ---------- */
@@ -357,6 +407,43 @@ function dataView() {
     status, error));
 }
 
+/* ---------- Home ---------- */
+
+function homeView() {
+  const page = $('t-home').content.cloneNode(true), plans = loadPlans(), today = dayKey(new Date());
+  const cards = [0, 1].flatMap(week => {
+    const monday = mondayOf(week), key = dayKey(monday), plan = plans[key];
+    if (!plan) return [];
+    const heading = week ? 'Next week’s breakfasts' : 'This week’s breakfasts';
+    return [el('section', { className: 'panel week-card' },
+      el('h2', {}, heading), el('p', { className: 'dates' }, weekText(monday)),
+      el('ol', { className: 'plan' }, ...plan.map((meal, i) => {
+        const now = dayKey(dayOf(monday, i)) === today;
+        return el('li', { className: now ? 'today' : '' }, dayCell(monday, i), el('span', { className: 'meal' }, meal),
+          now ? el('span', { className: 'tag' }, 'Today') : null);
+      })),
+      el('div', { className: 'links' },
+        el('button', { type: 'button', className: 'text', 'aria-label': `Change ${heading}`, onclick: () => { editWeek = week; location.hash = '#/week'; } }, 'Change'),
+        el('button', { type: 'button', className: 'text red', 'aria-label': `Remove ${heading}`, onclick: async () => {
+          if (!await confirmAction('Remove this plan?', `${heading} (${weekText(monday)}) will be removed from the home page.`, 'Remove')) return;
+          savePlan(key, null);
+          homeView();
+          focusOn(main.querySelector('h1'));
+        } }, 'Remove')))];
+  });
+  const message = homeMessage ? el('p', { className: 'notice', role: 'status' }, homeMessage) : null;
+  homeMessage = '';
+  if (cards.length) page.querySelector('h1').after(el('div', { className: 'weeks' }, ...cards));
+  if (message) page.querySelector('h1').after(message);
+  show(page);
+  shownDay = today;
+}
+let shownDay = '';
+// Left open overnight: move the "Today" marker on.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !pages[location.hash] && !$('ask').open && shownDay !== dayKey(new Date())) homeView();
+});
+
 /* ---------- Pages ---------- */
 
 const pages = {
@@ -372,12 +459,15 @@ function route(first) {
   settle(false);
   $('back').hidden = !page;
   document.title = page ? `${page[0]} – Breakfast Box` : 'Breakfast Box';
-  if (page) page[1](); else show($('t-home').content.cloneNode(true));
+  if (page) page[1](); else homeView();
   scrollTo(0, 0);
   if (first !== true) focusOn(main.querySelector('h1'));
 }
 
 window.addEventListener('hashchange', route);
 // Another tab changed the lists: pick the change up so neither tab overwrites the other.
-window.addEventListener('storage', e => { if (e.key === KEY) { lists = load(); route(); } });
+window.addEventListener('storage', e => {
+  if (e.key === KEY) { lists = load(); route(); }
+  if (e.key === PLAN_KEY && !pages[location.hash]) route();
+});
 route(true);
