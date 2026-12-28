@@ -470,4 +470,6 @@ window.addEventListener('storage', e => {
   if (e.key === KEY) { lists = load(); route(); }
   if (e.key === PLAN_KEY && !pages[location.hash]) route();
 });
+// Opening or reloading the site always starts on the home page, whatever page the address points to.
+if (location.hash) history.replaceState(null, '', location.pathname);
 route(true);
