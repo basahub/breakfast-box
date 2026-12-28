@@ -113,6 +113,15 @@ function shuffle(list) {
   return a;
 }
 
+function download(text, fileName) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = el('a', { href: url, download: fileName });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 function confirmAction(heading, text, yes) {
   $('askTitle').textContent = heading;
   $('askText').textContent = text;
@@ -370,12 +379,7 @@ function dataView() {
 
   function exportLists() {
     error.textContent = '';
-    const url = URL.createObjectURL(new Blob([serialize(lists)], { type: 'application/json' }));
-    const a = el('a', { href: url, download: 'breakfast-box-lists.json' });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    download(serialize(lists), 'breakfast-box-lists.json');
     status.textContent = `Exported ${count(lists.breakfast.length, 'breakfast')} and ${count(lists.special.length, 'special breakfast')}.`;
   }
 
@@ -405,6 +409,184 @@ function dataView() {
     el('p', {}, 'Restore both lists from a file you exported earlier. This replaces the lists you have now.'),
     el('div', { className: 'row start' }, btn('Choose a file', 'plain', () => file.click()), file),
     status, error));
+}
+
+/* ---------- Breakfast diary: [{ date: 'YYYY-MM-DD', name }], newest first ---------- */
+
+const DIARY_KEY = 'breakfast-box-diary-v1';
+const toDate = key => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+const isDay = key => typeof key === 'string' && /^\d{4}-\d\d-\d\d$/.test(key) && dayKey(toDate(key)) === key;
+const newestFirst = list => [...list].sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+const hasEntry = (list, date, name, ignore) => list.some(e => e !== ignore && e.date === date && same(e.name, name));
+
+function parseDiary(text) {
+  const raw = JSON.parse(text);
+  if (!raw || raw.app !== 'breakfast-box-diary' || raw.version !== 1 || !Array.isArray(raw.entries)) throw new Error('not a diary file');
+  const out = [];
+  for (const item of raw.entries) {
+    const name = item && typeof item.name === 'string' ? item.name.trim() : '';
+    if (!name || name.length > MAX_NAME || !isDay(item.date)) throw new Error('bad entry');
+    if (!hasEntry(out, item.date, name)) out.push({ date: item.date, name });
+  }
+  return newestFirst(out);
+}
+const diaryText = list => JSON.stringify({ app: 'breakfast-box-diary', version: 1, entries: list }, null, 2);
+
+function loadDiary() {
+  try {
+    const text = localStorage.getItem(DIARY_KEY);
+    if (text) return parseDiary(text);
+  } catch { /* unreadable: start an empty diary */ }
+  return [];
+}
+let diary = loadDiary();
+let newDay = null;                            // moves the date field on when the page is left open overnight
+
+function diaryView() {
+  const fullDate = key => toDate(key).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const count = n => `${n} ${n === 1 ? 'entry' : 'entries'}`;
+  let today = dayKey(new Date()), editing = null;
+
+  const status = el('p', { className: 'status', role: 'status' });
+  const error = el('p', { className: 'error', role: 'alert' });
+  const fileStatus = el('p', { className: 'status', role: 'status' });
+  const fileError = el('p', { className: 'error', role: 'alert' });
+  const results = el('div', { className: 'entries' });
+  const total = el('h2', {});
+  const names = [...new Set([...lists.breakfast, ...lists.special].map(i => i.name))];
+  const options = el('datalist', { id: 'dishes' }, ...names.map(value => el('option', { value })));
+  const nameInput = props => {
+    const input = el('input', { type: 'text', maxLength: MAX_NAME, autocomplete: 'off', ...props });
+    input.setAttribute('list', 'dishes');
+    return input;
+  };
+  const date = el('input', { id: 'entryDate', type: 'date', max: today, value: today });
+  const name = nameInput({ id: 'entryName' });
+  const search = el('input', { type: 'search', placeholder: 'Search by breakfast, day or date', 'aria-label': 'Search your diary', oninput: draw });
+
+  const problem = (day, value, ignore) => !isDay(day) ? 'Choose a date.'
+    : day > dayKey(new Date()) ? 'Choose today or an earlier date.'
+    : !value ? 'Enter what you had for breakfast.'
+    : hasEntry(diary, day, value, ignore) ? `“${value}” is already in your diary for that day.` : '';
+
+  function commit(next, message) {
+    next = newestFirst(next);
+    try { localStorage.setItem(DIARY_KEY, diaryText(next)); } catch { return false; }
+    diary = next;
+    status.textContent = message;
+    draw();
+    return true;
+  }
+  const NO_SPACE = 'Could not save. Your browser’s storage is full or blocked.';
+  const clear = () => { for (const p of [status, error, fileStatus, fileError]) p.textContent = ''; };
+
+  const form = el('form', { className: 'add', noValidate: true, onsubmit: e => {
+    e.preventDefault();
+    clear();
+    const value = name.value.trim(), day = date.value;
+    error.textContent = problem(day, value);
+    if (error.textContent) return (isDay(day) && day <= dayKey(new Date()) ? name : date).focus();
+    search.value = '';
+    if (!commit([{ date: day, name: value }, ...diary], `Saved ${value} for ${fullDate(day)}.`)) { error.textContent = NO_SPACE; return; }
+    name.value = '';
+    date.value = today;
+  } }, el('label', { htmlFor: 'entryDate' }, 'Date', date), el('label', { htmlFor: 'entryName' }, 'What did you have?', name),
+    el('button', { className: 'btn main' }, 'Save entry'));
+
+  function row(entry) {
+    if (editing === entry) {
+      const day = el('input', { type: 'date', max: today, value: entry.date, 'aria-label': 'Date' });
+      const input = nameInput({ value: entry.name, 'aria-label': 'Breakfast' });
+      const wrong = el('p', { className: 'error', role: 'alert' });
+      const stop = () => { editing = null; draw(); };
+      return el('li', { className: 'editing' }, el('form', { className: 'edit', noValidate: true, onsubmit: e => {
+        e.preventDefault();
+        clear();
+        const value = input.value.trim();
+        wrong.textContent = problem(day.value, value, entry);
+        if (wrong.textContent) return;
+        editing = null;
+        if (!commit(diary.map(x => x === entry ? { date: day.value, name: value } : x), `Saved ${value} for ${fullDate(day.value)}.`)) {
+          editing = entry;
+          wrong.textContent = NO_SPACE;
+        }
+      }, onkeydown: e => { if (e.key === 'Escape') stop(); } },
+        day, input, el('button', { className: 'btn main small' }, 'Save'), btn('Cancel', 'plain small', stop), wrong));
+    }
+    const d = toDate(entry.date), label = `${entry.name}, ${fullDate(entry.date)}`;
+    return el('li', { className: entry.date === today ? 'today' : '' },
+      el('span', { className: 'day' }, d.toLocaleDateString([], { weekday: 'long' }), ' ', el('small', {}, dateText(d))),
+      el('span', { className: 'meal' }, entry.name),
+      el('span', { className: 'acts' },
+        el('button', { type: 'button', className: 'text', 'aria-label': `Edit ${label}`, onclick: () => {
+          clear();
+          editing = entry;
+          draw();
+          focusOn(results.querySelector('.edit input[type=text]'));
+        } }, 'Edit'),
+        el('button', { type: 'button', className: 'text red', 'aria-label': `Delete ${label}`, onclick: async () => {
+          clear();
+          if (!await confirmAction('Delete this entry?', `“${entry.name}” on ${fullDate(entry.date)} will be removed from your diary.`, 'Delete')) return;
+          if (!commit(diary.filter(x => x !== entry), `Deleted ${entry.name}.`)) error.textContent = NO_SPACE;
+        } }, 'Delete')));
+  }
+
+  function draw() {
+    const words = search.value.toLowerCase().split(/[\s,]+/).filter(Boolean);
+    const found = diary.filter(e => {
+      const text = `${e.name} ${fullDate(e.date)} ${e.date}`.toLowerCase();
+      return e === editing || words.every(w => text.includes(w));
+    });
+    total.textContent = words.length ? `${count(found.length)} found` : `Your entries (${diary.length})`;
+    search.hidden = !diary.length;
+    exportButton.disabled = !diary.length;
+    if (!found.length) {
+      return results.replaceChildren(el('p', { className: 'none' }, diary.length ? 'No entries match your search.' : 'Nothing here yet. Save today’s breakfast above to start your diary.'));
+    }
+    const months = new Map();
+    for (const e of found) {
+      const month = toDate(e.date).toLocaleDateString([], { month: 'long', year: 'numeric' });
+      months.set(month, [...(months.get(month) || []), e]);
+    }
+    results.replaceChildren(...[...months].flatMap(([month, items]) => [el('h3', {}, month), el('ul', {}, ...items.map(row))]));
+  }
+
+  const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Import diary file' });
+  file.onchange = async () => {
+    const chosen = file.files[0];
+    if (!chosen) return;
+    clear();
+    let incoming;
+    try { incoming = parseDiary(await chosen.text()); } catch {
+      fileError.textContent = 'This file isn’t valid. Choose a diary file that was exported from Breakfast Box. Your diary hasn’t changed.';
+      return;
+    } finally { file.value = ''; }
+    const fresh = incoming.filter(e => !hasEntry(diary, e.date, e.name)), skipped = incoming.length - fresh.length;
+    search.value = '';
+    if (!commit([...diary, ...fresh], '')) { fileError.textContent = NO_SPACE; return; }
+    fileStatus.textContent = `Imported ${count(fresh.length)}.` + (skipped ? ` ${count(skipped)} already in your diary.` : '');
+  };
+  const exportButton = btn('Export diary', 'main', () => {
+    clear();
+    download(diaryText(diary), `breakfast-diary-${dayKey(new Date())}.json`);
+    fileStatus.textContent = `Exported ${count(diary.length)}.`;
+  });
+
+  newDay = () => {
+    const now = dayKey(new Date());
+    if (now === today) return;
+    if (date.value === today) date.value = now;
+    date.max = today = now;
+    if (!editing) draw();
+  };
+
+  show(title('Breakfast Diary'),
+    el('section', { className: 'panel' }, form, options, error, status),
+    el('section', { className: 'panel' }, total, search, results),
+    el('section', { className: 'panel' }, el('h2', {}, 'Export and import'),
+      el('p', {}, 'Your diary is saved only in this browser. Export it to keep a backup or move it to another device. Importing adds the file’s entries and keeps the ones you have.'),
+      el('div', { className: 'row start' }, exportButton, btn('Import diary', 'plain', () => file.click()), file), fileStatus, fileError));
+  draw();
 }
 
 /* ---------- Home ---------- */
@@ -441,6 +623,7 @@ function homeView() {
 let shownDay = '';
 // Left open overnight: move the "Today" marker on.
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && location.hash === '#/diary' && newDay) newDay();
   if (!document.hidden && !pages[location.hash] && !$('ask').open && shownDay !== dayKey(new Date())) homeView();
 });
 
@@ -450,6 +633,7 @@ const pages = {
   '#/random': ['Random Breakfast', () => pickView('breakfast')],
   '#/week': ['Weekly Planner', weekView],
   '#/special': ['Special Breakfast', () => pickView('special')],
+  '#/diary': ['Breakfast Diary', diaryView],
   '#/lists': ['Manage Breakfast Lists', listsView],
   '#/data': ['Export / Import Data', dataView]
 };
@@ -468,6 +652,7 @@ window.addEventListener('hashchange', route);
 // Another tab changed the lists: pick the change up so neither tab overwrites the other.
 window.addEventListener('storage', e => {
   if (e.key === KEY) { lists = load(); route(); }
+  if (e.key === DIARY_KEY) { diary = loadDiary(); if (location.hash === '#/diary') route(); }
   if (e.key === PLAN_KEY && !pages[location.hash]) route();
 });
 // Opening or reloading the site always starts on the home page, whatever page the address points to.
