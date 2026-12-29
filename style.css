@@ -82,8 +82,8 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ---------- Weekly plan ---------- */
 .plan { list-style: none; margin: 0; padding: 0; }
-.plan li, .choose label { display: grid; grid-template-columns: 7.2em 1fr auto; gap: 2px 12px; align-items: center; min-height: 52px; padding: 8px 0; border-bottom: 1.5px solid var(--line); }
-.plan li:last-child, .choose label:last-child { border: 0; }
+.plan li { display: grid; grid-template-columns: 7.2em 1fr auto; gap: 2px 12px; align-items: center; min-height: 52px; padding: 8px 0; border-bottom: 1.5px solid var(--line); }
+.plan li:last-child { border: 0; }
 .day { color: var(--muted); line-height: 1.2; }
 .day small { display: block; font-size: .9375rem; }
 .dates { font-weight: 700; color: var(--muted); }
@@ -97,13 +97,25 @@ button, input, select { font: inherit; color: inherit; }
 .links { display: flex; gap: 8px; margin: 4px 0 -8px -8px; }
 .meal { font-weight: 700; overflow-wrap: anywhere; }
 .tag { padding: 1px 12px; border-radius: 99px; background: var(--turmeric); font-size: .9375rem; font-weight: 700; }
-.new .meal, .new .tag { animation: drop .5s var(--spring); }
+.unplanned { color: var(--muted); }
 @keyframes drop { from { opacity: 0; transform: translateY(-14px); } }
-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-legend { padding: 0; margin-bottom: 8px; font-size: 1.25rem; font-weight: 700; }
-.choose label { grid-template-columns: 26px 6.6em 1fr; padding: 8px 10px; margin: 0 -10px; cursor: pointer; }
-.choose label:has(:checked) { background: #ffc53340; border-radius: 12px; }
-input[type=checkbox] { width: 24px; height: 24px; margin: 0; accent-color: var(--go); }
+
+/* ---------- Dish picker ---------- */
+.picker { position: relative; min-width: 0; scroll-margin-top: 48px; }
+.picker input { padding-right: 46px; text-overflow: ellipsis; }
+.clear { position: absolute; top: 2px; right: 2px; width: 44px; height: 46px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 1.6rem; line-height: 1; cursor: pointer; }
+.options { position: absolute; z-index: 5; top: 54px; left: 0; right: 0; max-height: 272px; margin: 0; padding: 6px; overflow-y: auto; overscroll-behavior: contain; list-style: none; border-radius: 16px; background: #fff; box-shadow: 0 12px 32px #0005, 0 0 0 1.5px var(--line); }
+.options li, .plan .options li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 12px; min-height: 46px; padding: 6px 10px; border: 0; border-radius: 10px; font-weight: 700; line-height: 1.25; cursor: pointer; }
+.options small { font-size: .9375rem; font-weight: 700; color: var(--beet); }
+.options [aria-selected=true] { background: #ffc53340; }
+.options li.active { background: var(--turmeric); }
+.options li.hint { font-weight: 500; color: var(--muted); cursor: default; }
+.last { color: var(--beet); font-weight: 700; font-size: .9375rem; }
+.picker .last:not(:empty) { margin-top: 2px; }
+.pick .last { margin-top: 16px; text-align: center; font-size: 1.0625rem; }
+.pick .last + .ask { margin-top: 4px; }
+.own { margin-top: 8px; }
+.own > li { grid-template-columns: 7.2em 1fr; }
 
 /* ---------- Manage lists ---------- */
 .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 18px; background: var(--steel); }
@@ -111,6 +123,10 @@ input[type=checkbox] { width: 24px; height: 24px; margin: 0; accent-color: var(-
 .tab[aria-pressed=true] { background: var(--go); color: #fff; }
 .add { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 20px; }
 .add label { flex: 1 1 200px; font-weight: 700; }
+.add.log { align-items: start; }
+.add .field { flex: 1 1 200px; min-width: 0; }
+.add .field:first-child { flex: 1 1 150px; }
+.add.log .btn { margin-top: 1.54rem; }
 .add label + label { flex: 1 1 150px; }
 input[type=text], input[type=search], input[type=date], select { display: block; width: 100%; min-width: 0; height: 50px; padding: 8px 14px; border: 2px solid var(--muted); border-radius: 14px; background: #fff; font-size: 1.0625rem; font-weight: 500; }
 .panel > input[type=search] { margin-top: 12px; }
@@ -125,7 +141,7 @@ input[type=text], input[type=search], input[type=date], select { display: block;
 .text { min-height: 48px; padding: 0 8px; border: 0; background: none; color: var(--go); font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 .text.red { color: #b02a14; }
 .edit { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; padding: 10px 0; }
-.edit input { flex: 1 1 200px; width: auto; }
+.edit > input, .edit .picker { flex: 1 1 200px; width: auto; }
 .edit .error { flex-basis: 100%; margin: 0; }
 .none { margin-top: 20px; color: var(--muted); }
 
@@ -156,13 +172,18 @@ dialog p { margin-top: 8px; overflow-wrap: anywhere; }
   .cell b { font-size: 1.25rem; }
   .cell small { font-size: .9375rem; line-height: 1.25; display: block; }
   .more .btn { flex: 1 1 100%; }
+  .more .diary { flex: 1 1 40%; padding: 8px 10px; }
   .panel { padding: 18px 16px; }
   .row .btn { flex: 1; min-width: 120px; }
   .row.start .btn { flex: 0 1 auto; }
   .add .btn { width: 100%; }
   .plan li { grid-template-columns: 6.2em 1fr auto; }
   .entries li { grid-template-columns: 6.2em 1fr; padding-top: 10px; }
-  .edit input { flex-basis: 100%; }
+  .edit > input, .edit .picker { flex-basis: 100%; }
+  .add .field, .add .field:first-child { flex-basis: 100%; }
+  .add.log .btn { margin-top: 0; }
+  .own > li { grid-template-columns: 6.2em 1fr; }
+  .own .options { left: auto; width: calc(100vw - 64px); }
   .edit .btn { flex: 1; }
   .entries .acts { grid-column: 2; margin-left: -8px; }
 }
